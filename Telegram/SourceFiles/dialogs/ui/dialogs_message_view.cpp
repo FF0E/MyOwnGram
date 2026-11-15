@@ -190,6 +190,13 @@ void MessageView::prepare(
 		: (preview.icon == ItemPreview::Icon::ReplyToStory)
 		? &st::dialogsMiniReplyStory
 		: nullptr;
+	if (const auto saved = item->Get<HistoryMessageArchived>()) {
+		if (!saved->inlineCopy) {
+			_leftIcon = saved->deleted
+				? &st::dialogsMiniHistoryDeleted
+				: &st::dialogsMiniHistoryEdited;
+		}
+	}
 	const auto hasImages = !preview.images.empty();
 	const auto history = item->history();
 	auto context = Core::TextContext({

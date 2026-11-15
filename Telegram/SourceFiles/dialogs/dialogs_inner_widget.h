@@ -145,6 +145,9 @@ public:
 		HistoryItem *inject,
 		SearchRequestType type,
 		int fullCount);
+	void messageHistoryReceived(
+		std::vector<std::shared_ptr<HistoryItem>> items,
+		bool fromStart);
 	void peerSearchReceived(Api::PeerSearchResult result);
 
 	[[nodiscard]] FilterId filterId() const;

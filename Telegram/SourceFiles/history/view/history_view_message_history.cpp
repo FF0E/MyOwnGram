@@ -176,7 +176,6 @@ private:
 	void refresh();
 	void applyPage(Storage::MessageHistoryPage page);
 	void showMenu();
-	[[nodiscard]] Item createItem(const Entry &entry);
 	[[nodiscard]] ViewState saveView();
 	void restoreView(ViewState state);
 	[[nodiscard]] Data::MessagesSlice slice(
@@ -782,35 +781,14 @@ void Widget::applyPage(Storage::MessageHistoryPage page) {
 					== (entry.kind == Kind::Deleted);
 			_latestSnapshot = entry.previous;
 		}
-		rows.push_back(reuse ? i->second : createItem(entry));
+		rows.push_back(reuse
+			? i->second
+			: CreateMessageHistoryItem(&session(), entry, _query));
 	}
 	_rows = std::move(rows);
 	_changes.fire({});
 	updateEmpty();
 	_inner->update();
-}
-
-Item Widget::createItem(const Entry &entry) {
-	const auto history = session().data().history(entry.message.peer);
-	auto item = Serialize::MessageHistory::Read(history, entry.previous, false);
-	if (!item) {
-		item = OwnedItem(history->makeMessage({
-			.id = history->nextNonHistoryEntryId(),
-			.flags = MessageFlag::AdminLogEntry,
-			.date = TimeId(entry.savedAt),
-		}, PreparedServiceText{
-			.text = tr::lng_myowngram_message_history_unreadable(tr::now, tr::marked),
-		}).get());
-	}
-	item->markArchived();
-	const auto data = item->Get<HistoryMessageArchived>();
-	data->original = entry.message;
-	data->recordId = entry.id;
-	data->sentAt = item->date();
-	data->searchQuery = _query;
-	data->deleted = (entry.kind == Kind::Deleted);
-	item->updateDate(TimeId(entry.savedAt));
-	return Item(std::move(item));
 }
 
 Data::MessagesSlice Widget::slice(
@@ -979,11 +957,45 @@ object_ptr<Window::SectionWidget> Memento::createWidget(
 void ShowMessageHistory(
 		not_null<Window::SessionController*> controller,
 		PeerId peer,
-		MsgId message) {
+		MsgId message,
+		QString search,
+		Data::MessagePosition position) {
 	if (!message) {
 		peer = controller->session().data().history(peer)->migrateToOrMe()->peer->id;
 	}
-	controller->showSection(std::make_shared<Memento>(peer, message));
+	auto memento = std::make_shared<Memento>(peer, message);
+	memento->search = std::move(search);
+	memento->view.list.setAroundPosition(position);
+	if (position != Data::MaxMessagePosition) {
+		memento->view.list.setScrollTopState({ .item = position });
+	}
+	controller->showSection(std::move(memento));
+}
+
+std::shared_ptr<HistoryItem> CreateMessageHistoryItem(
+		not_null<Main::Session*> session,
+		const Storage::MessageHistoryEntry &entry,
+		const QString &search) {
+	const auto history = session->data().history(entry.message.peer);
+	auto item = Serialize::MessageHistory::Read(history, entry.previous, false);
+	if (!item) {
+		item = OwnedItem(history->makeMessage({
+			.id = history->nextNonHistoryEntryId(),
+			.flags = MessageFlag::AdminLogEntry,
+			.date = TimeId(entry.savedAt),
+		}, PreparedServiceText{
+			.text = tr::lng_myowngram_message_history_unreadable(tr::now, tr::marked),
+		}).get());
+	}
+	item->markArchived();
+	const auto data = item->Get<HistoryMessageArchived>();
+	data->original = entry.message;
+	data->recordId = entry.id;
+	data->sentAt = item->date();
+	data->searchQuery = search;
+	data->deleted = (entry.kind == Kind::Deleted);
+	item->updateDate(TimeId(entry.savedAt));
+	return Item(std::move(item));
 }
 
 void RemoveMessageHistory(

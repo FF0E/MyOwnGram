@@ -39,6 +39,10 @@ class TopBarWidget;
 class ContactStatus;
 } // namespace HistoryView
 
+namespace Storage {
+struct MessageHistoryPage;
+} // namespace Storage
+
 namespace Ui {
 class AbstractButton;
 class IconButton;
@@ -179,6 +183,10 @@ private:
 	void completeHashtag(QString tag);
 	void requestPublicPosts(bool fromStart);
 	void requestMessages(bool fromStart);
+	void requestMessageHistory(bool fromStart);
+	void messageHistoryReceived(
+		Storage::MessageHistoryPage page,
+		bool fromStart);
 	[[nodiscard]] not_null<SearchProcessState*> currentSearchProcess();
 
 	[[nodiscard]] bool computeSearchWithPostsPreview() const;
@@ -442,6 +450,10 @@ private:
 	SearchProcessState _searchProcess;
 	SearchProcessState _migratedProcess;
 	SearchProcessState _postsProcess;
+	uint64 _messageHistoryGeneration = 0;
+	qint64 _messageHistoryOffset = 0;
+	bool _messageHistoryLoading = false;
+	bool _messageHistoryFull = false;
 	int _historiesRequest = 0; // Not real mtpRequestId.
 
 	Api::PeerSearch _peerSearch;

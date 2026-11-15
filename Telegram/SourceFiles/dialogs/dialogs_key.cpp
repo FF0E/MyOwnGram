@@ -88,6 +88,7 @@ PeerData *Key::peer() const {
 
 [[nodiscard]] bool SearchState::empty() const {
 	return !inChat
+		&& tab != ChatSearchTab::MessageHistory
 		&& tags.empty()
 		&& QStringView(query).trimmed().isEmpty();
 }

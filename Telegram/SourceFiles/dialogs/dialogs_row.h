@@ -231,7 +231,8 @@ public:
 	FakeRow(
 		Key searchInChat,
 		not_null<HistoryItem*> item,
-		Fn<void()> repaint);
+		Fn<void()> repaint,
+		std::shared_ptr<HistoryItem> ownedItem = {});
 
 	[[nodiscard]] Key searchInChat() const {
 		return _searchInChat;
@@ -261,6 +262,7 @@ public:
 private:
 	friend class Ui::RowPainter;
 
+	const std::shared_ptr<HistoryItem> _ownedItem;
 	const Key _searchInChat;
 	const not_null<HistoryItem*> _item;
 	Data::ForumTopic *_topic = nullptr;

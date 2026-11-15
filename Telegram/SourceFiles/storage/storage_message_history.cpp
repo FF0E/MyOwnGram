@@ -105,13 +105,19 @@ MessageHistoryPage Query(
 		const MessageHistoryQuery &query) {
 	database.clearError();
 	const auto searching = !query.search.isEmpty();
-	const auto migrated = query.migratedPeer && query.migratedPeer != query.peer;
+	const auto migrated = !query.allPeers
+		&& query.migratedPeer
+		&& query.migratedPeer != query.peer;
 	auto prefix = QByteArray("SELECT ") + kColumns;
 	prefix += searching
 		? " FROM message_history_text CROSS JOIN message_history"
 			" ON message_history.id=message_history_text.rowid"
 		: " FROM message_history";
-	prefix += migrated ? " WHERE (peer=?1 OR peer=?7)" : " WHERE peer=?1";
+	prefix += query.allPeers
+		? " WHERE 1"
+		: migrated
+		? " WHERE (peer=?1 OR peer=?7)"
+		: " WHERE peer=?1";
 	if (query.message) {
 		prefix += " AND message=?2";
 	}
@@ -143,7 +149,9 @@ MessageHistoryPage Query(
 			+ (before ? "<=?3 ORDER BY " : ">?3 ORDER BY ") + order
 			+ (before ? " DESC LIMIT ?6" : " LIMIT ?6");
 		auto statement = Sqlite::Statement(database, sql.constData());
-		statement.bind(1, qint64(SerializePeerId(query.peer)));
+		if (!query.allPeers) {
+			statement.bind(1, qint64(SerializePeerId(query.peer)));
+		}
 		if (migrated) {
 			statement.bind(7, qint64(SerializePeerId(query.migratedPeer)));
 		}

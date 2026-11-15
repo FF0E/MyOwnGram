@@ -83,6 +83,8 @@ private:
 		return tr::lng_search_tab_archive(tr::now);
 	case ChatSearchTab::ThisCommunity:
 		return tr::lng_search_tab_this_community(tr::now);
+	case ChatSearchTab::MessageHistory:
+		return tr::lng_myowngram_message_history_title(tr::now);
 	}
 	Unexpected("Tab in Dialogs::TabLabel.");
 }

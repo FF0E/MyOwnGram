@@ -33,7 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Serialize {
 namespace {
 
-constexpr auto kFormat = qint32(5);
+constexpr auto kFormat = qint32(6);
 
 enum class MediaKind : qint32 {
 	None,
@@ -1011,6 +1011,7 @@ QByteArray MessageHistory::Write(not_null<HistoryItem*> item) {
 		WriteTL(stream, Data::ReactionToMTP(reaction.id));
 		stream << qint32(reaction.count) << reaction.my;
 	}
+	WritePeer(stream, item->history()->peer);
 	return std::move(writer).result();
 }
 
@@ -1166,6 +1167,9 @@ MessageHistory::Item MessageHistory::Read(
 				MTP_vector<MTPMessageReactor>()));
 			item->setReactions(&data);
 		}
+	}
+	if (format >= 6) {
+		ReadPeer(stream, session, appVersion);
 	}
 	if (stream.status() != QDataStream::Ok) {
 		return nullptr;

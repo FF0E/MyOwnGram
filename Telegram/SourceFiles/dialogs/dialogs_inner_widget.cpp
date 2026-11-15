@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_subsection_tabs.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/shortcuts.h"
@@ -1653,7 +1654,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		}
 
 		if (!_searchResults.empty()) {
-			const auto text = showUnreadInSearchResults
+			const auto text = (_searchState.tab == ChatSearchTab::MessageHistory)
+				? tr::lng_myowngram_message_history_title(tr::now)
+				: showUnreadInSearchResults
 				? u"Search results"_q
 				: (_searchState.tab == ChatSearchTab::PublicPosts && !_searchIn)
 				? (_searchState.query.isEmpty()
@@ -1663,7 +1666,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					tr::now,
 					lt_count,
 					_searchedMigratedCount + _searchedCount);
-			const auto searchLowerText = (_searchHashOrCashtag == HashOrCashtag::None)
+			const auto searchLowerText = (_searchHashOrCashtag == HashOrCashtag::None
+				|| _searchState.tab == ChatSearchTab::MessageHistory)
 				? _searchState.query.toLower()
 				: QString();
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
@@ -2441,6 +2445,9 @@ void InnerWidget::selectByMouse(QPoint globalPosition) {
 }
 
 RowDescriptor InnerWidget::computeChatPreviewRow() const {
+	if (_searchState.tab == ChatSearchTab::MessageHistory) {
+		return {};
+	}
 	auto result = computeChosenRow();
 	if (const auto peer = result.key.peer()) {
 		const auto topicId = _pressedTopicJump
@@ -4234,7 +4241,8 @@ void InnerWidget::applySearchState(SearchState state) {
 	withSameQuery.query = _searchState.query;
 	const auto otherChanged = (_searchState != withSameQuery);
 
-	const auto ignoreInChat = (state.tab == ChatSearchTab::MyMessages)
+	const auto ignoreInChat = (state.tab == ChatSearchTab::MessageHistory)
+		|| (state.tab == ChatSearchTab::MyMessages)
 		|| (state.tab == ChatSearchTab::PublicPosts)
 		|| (state.tab == ChatSearchTab::Archive)
 		|| (state.tab == ChatSearchTab::ThisCommunity);
@@ -4311,7 +4319,8 @@ void InnerWidget::applySearchState(SearchState state) {
 		if (_filter.isEmpty()
 			&& !_searchState.fromPeer
 			&& _searchState.tags.empty()
-			&& _searchState.tab != ChatSearchTab::PublicPosts) {
+			&& _searchState.tab != ChatSearchTab::PublicPosts
+			&& _searchState.tab != ChatSearchTab::MessageHistory) {
 			clearFilter();
 		} else {
 			setState(WidgetState::Filtered);
@@ -4334,7 +4343,8 @@ void InnerWidget::applySearchState(SearchState state) {
 void InnerWidget::onHashtagFilterUpdate(QStringView newFilter) {
 	if (newFilter.isEmpty()
 		|| newFilter.at(0) != '#'
-		|| _searchState.inChat) {
+		|| _searchState.inChat
+		|| _searchState.tab == ChatSearchTab::MessageHistory) {
 		_hashtagFilter = QString();
 		if (!_hashtagResults.empty()) {
 			_hashtagResults.clear();
@@ -4673,6 +4683,11 @@ void InnerWidget::visibleTopBottomUpdated(
 }
 
 void InnerWidget::itemRemoved(not_null<const HistoryItem*> item) {
+	if (const auto saved = item->Get<HistoryMessageArchived>()) {
+		if (!saved->inlineCopy) {
+			return;
+		}
+	}
 	const auto previewRow = [&](int index) {
 		return base::in_range(index, 0, _previewResults.size())
 			? _previewResults[index].get()
@@ -4727,7 +4742,8 @@ void InnerWidget::itemRemoved(not_null<const HistoryItem*> item) {
 }
 
 bool InnerWidget::uniqueSearchResults() const {
-	return _controller->uniqueChatsInSearchResults(_searchState);
+	return _searchState.tab != ChatSearchTab::MessageHistory
+		&& _controller->uniqueChatsInSearchResults(_searchState);
 }
 
 bool InnerWidget::hasHistoryInResults(not_null<History*> history) const {
@@ -4827,6 +4843,27 @@ void InnerWidget::searchReceived(
 		_previewCount = fullCount;
 	}
 
+	refresh();
+}
+
+void InnerWidget::messageHistoryReceived(
+		std::vector<std::shared_ptr<HistoryItem>> items,
+		bool fromStart) {
+	_searchWaiting = _searchLoading = false;
+	if (fromStart) {
+		clearSearchResults();
+	}
+	clearPreviewResults();
+	for (auto &item : items) {
+		const auto index = int(_searchResults.size());
+		const auto raw = item.get();
+		_searchResults.push_back(std::make_unique<FakeRow>(
+			Key(),
+			raw,
+			[=] { repaintSearchResult(index); },
+			std::move(item)));
+	}
+	_searchedCount = int(_searchResults.size());
 	refresh();
 }
 
@@ -5224,7 +5261,9 @@ void InnerWidget::updateSearchIn() {
 	if (!_searchState.inChat
 		&& _searchHashOrCashtag == HashOrCashtag::None
 		&& !archiveSearchActive()
-		&& !communitySearchActive()) {
+		&& !communitySearchActive()
+		&& _searchState.query.trimmed().isEmpty()
+		&& _searchState.tab != ChatSearchTab::MessageHistory) {
 		_searchIn = nullptr;
 		return;
 	} else if (!_searchIn) {
@@ -5314,6 +5353,8 @@ void InnerWidget::updateSearchIn() {
 		{ ChatSearchTab::ThisCommunity, communityIcon },
 		{ ChatSearchTab::Archive, archiveIcon },
 		{ ChatSearchTab::MyMessages, myIcon },
+		{ ChatSearchTab::MessageHistory,
+			Ui::MakeIconThumbnail(st::menuIconGroupLog) },
 		{ ChatSearchTab::PublicPosts, publicIcon },
 	}, _searchState.tab, peerTabType, fromImage, fromName);
 }
@@ -5344,10 +5385,12 @@ void InnerWidget::clearFilter() {
 	if (_state == WidgetState::Filtered
 		|| _searchState.inChat
 		|| archiveSearchActive()
-		|| communitySearchActive()) {
+		|| communitySearchActive()
+		|| _searchState.tab == ChatSearchTab::MessageHistory) {
 		if (_searchState.inChat
 			|| archiveSearchActive()
-			|| communitySearchActive()) {
+			|| communitySearchActive()
+			|| _searchState.tab == ChatSearchTab::MessageHistory) {
 			setState(WidgetState::Filtered);
 		} else {
 			setState(WidgetState::Default);

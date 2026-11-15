@@ -7,7 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_msg_id.h"
+#include "data/data_messages.h"
+
+class HistoryItem;
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace Storage {
+struct MessageHistoryEntry;
+} // namespace Storage
 
 namespace Window {
 class SessionController;
@@ -18,7 +28,13 @@ namespace HistoryView {
 void ShowMessageHistory(
 	not_null<Window::SessionController*> controller,
 	PeerId peer,
-	MsgId message = {});
+	MsgId message = {},
+	QString search = {},
+	Data::MessagePosition position = Data::MaxMessagePosition);
+[[nodiscard]] std::shared_ptr<HistoryItem> CreateMessageHistoryItem(
+	not_null<Main::Session*> session,
+	const Storage::MessageHistoryEntry &entry,
+	const QString &search);
 void RemoveMessageHistory(
 	not_null<Window::SessionController*> controller,
 	FullMsgId message,

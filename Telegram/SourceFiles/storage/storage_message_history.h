@@ -43,6 +43,7 @@ struct MessageHistoryQuery {
 	QString search;
 	int limit = 50;
 	int limitAfter = 0;
+	bool allPeers = false;
 };
 
 struct MessageHistoryRange {

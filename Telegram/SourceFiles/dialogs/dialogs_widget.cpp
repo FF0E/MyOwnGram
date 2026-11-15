@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_contact_status.h"
 #include "history/view/history_view_group_call_bar.h"
+#include "history/view/history_view_message_history.h"
 #include "history/view/history_view_requests_bar.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "boxes/peers/community_box.h"
@@ -72,8 +73,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_connecting_widget.h"
 #include "window/window_main_menu.h"
 #include "storage/storage_media_prepare.h"
+#include "storage/storage_message_history.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
+#include "data/components/message_history.h"
 #include "data/components/recent_peers.h"
 #include "data/components/sponsored_messages.h"
 #include "data/data_session.h"
@@ -727,6 +730,10 @@ Widget::Widget(
 		}
 	});
 	_inner->setLoadMoreCallback([=] {
+		if (_searchState.tab == ChatSearchTab::MessageHistory) {
+			searchMore();
+			return;
+		}
 		const auto state = _inner->state();
 		const auto process = currentSearchProcess();
 		if (state == WidgetState::Filtered
@@ -994,6 +1001,17 @@ void Widget::setupSwipeBack() {
 
 void Widget::chosenRow(const ChosenRow &row) {
 	storiesToggleExplicitExpand(false);
+	if (_searchState.tab == ChatSearchTab::MessageHistory) {
+		if (const auto history = row.key.history()) {
+			HistoryView::ShowMessageHistory(
+				controller(),
+				history->peer->id,
+				{},
+				_searchState.query.trimmed(),
+				row.message);
+		}
+		return;
+	}
 
 	if (!row.sponsoredRandomId.isEmpty()) {
 		auto &messages = session().sponsoredMessages();
@@ -3135,6 +3153,23 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 
 	auto result = false;
 	const auto query = _searchState.query.trimmed();
+	if (_searchState.tab == ChatSearchTab::MessageHistory) {
+		const auto changed = (_searchQuery != query)
+			|| (_searchQueryTab != ChatSearchTab::MessageHistory);
+		if (changed) {
+			cancelSearchRequest();
+			_inner->searchRequested(true);
+			if (inCache && !query.isEmpty()) {
+				return false;
+			}
+			_searchQuery = query;
+			_searchQueryTab = ChatSearchTab::MessageHistory;
+			requestMessageHistory(true);
+		} else if (!_messageHistoryLoading) {
+			_inner->searchRequested(false);
+		}
+		return true;
+	}
 	const auto trimmed = (query.isEmpty() || query[0] != '#')
 		? query
 		: query.mid(1).trimmed();
@@ -3425,7 +3460,59 @@ void Widget::searchTopics() {
 	}).send();
 }
 
+void Widget::requestMessageHistory(bool fromStart) {
+	if (_searchQuery.isEmpty()) {
+		_messageHistoryFull = true;
+		_inner->messageHistoryReceived({}, fromStart);
+		return;
+	}
+	_messageHistoryLoading = true;
+	const auto generation = _messageHistoryGeneration;
+	session().messageHistory().query({
+		.around = fromStart ? 0 : _messageHistoryOffset - 1,
+		.search = _searchQuery,
+		.limit = kSearchPerPage,
+		.allPeers = true,
+	}, crl::guard(this, [=](Storage::MessageHistoryPage page) {
+		if (generation == _messageHistoryGeneration) {
+			messageHistoryReceived(std::move(page), fromStart);
+		}
+	}));
+}
+
+void Widget::messageHistoryReceived(
+		Storage::MessageHistoryPage page,
+		bool fromStart) {
+	_messageHistoryLoading = false;
+	_messageHistoryFull = !page.moreBefore || !page.error.isEmpty();
+	auto items = std::vector<std::shared_ptr<HistoryItem>>();
+	if (!page.error.isEmpty()) {
+		controller()->showToast(tr::lng_myowngram_message_history_error(tr::now));
+	} else {
+		items.reserve(page.entries.size());
+		for (const auto &entry : page.entries) {
+			items.push_back(HistoryView::CreateMessageHistoryItem(
+				&session(),
+				entry,
+				_searchQuery));
+			_messageHistoryOffset = entry.id;
+		}
+	}
+	_inner->messageHistoryReceived(std::move(items), fromStart);
+}
+
 void Widget::searchMore() {
+	if (_searchState.tab == ChatSearchTab::MessageHistory) {
+		if (!_processingSearch
+			&& !_messageHistoryLoading
+			&& !_messageHistoryFull
+			&& !_searchTimer.isActive()
+			&& _searchQueryTab == ChatSearchTab::MessageHistory
+			&& _searchQuery == _searchState.query.trimmed()) {
+			requestMessageHistory(false);
+		}
+		return;
+	}
 	const auto process = currentSearchProcess();
 	if (process->requestId
 		|| _historiesRequest
@@ -4134,6 +4221,12 @@ bool Widget::applySearchState(SearchState state) {
 	}
 
 	// Adjust state to be consistent.
+	if (state.tab == ChatSearchTab::MessageHistory) {
+		state.inChat = {};
+		state.fromPeer = nullptr;
+		state.community = nullptr;
+		state.tags.clear();
+	}
 	if (const auto peer = state.inChat.peer()) {
 		if (const auto to = peer->migrateTo()) {
 			state.inChat = peer->owner().history(to);
@@ -4167,7 +4260,8 @@ bool Widget::applySearchState(SearchState state) {
 			: (state.community || _openedCommunity)
 			? ChatSearchTab::ThisCommunity
 			: ChatSearchTab::MyMessages;
-	} else if (!state.inChat
+	} else if (state.tab != ChatSearchTab::MessageHistory
+		&& !state.inChat
 		&& _searchHashOrCashtag == HashOrCashtag::None) {
 		const auto archive = _openedFolder
 			&& ((folder == _openedFolder)
@@ -4957,6 +5051,12 @@ void Widget::scrollToEntry(const RowDescriptor &entry) {
 }
 
 void Widget::cancelSearchRequest() {
+	++_messageHistoryGeneration;
+	_messageHistoryLoading = false;
+	if (_searchQueryTab == ChatSearchTab::MessageHistory) {
+		_searchQuery.clear();
+		_searchQueryTab = ChatSearchTab::MyMessages;
+	}
 	session().api().request(base::take(_searchProcess.requestId)).cancel();
 	session().api().request(base::take(_migratedProcess.requestId)).cancel();
 	session().api().request(base::take(_postsProcess.requestId)).cancel();
@@ -4965,7 +5065,8 @@ void Widget::cancelSearchRequest() {
 }
 
 PeerData *Widget::searchInPeer() const {
-	return (_searchState.tab == ChatSearchTab::MyMessages
+	return (_searchState.tab == ChatSearchTab::MessageHistory
+		|| _searchState.tab == ChatSearchTab::MyMessages
 		|| _searchState.tab == ChatSearchTab::PublicPosts
 		|| _searchState.tab == ChatSearchTab::Archive
 		|| _searchState.tab == ChatSearchTab::ThisCommunity)
@@ -5080,7 +5181,8 @@ bool Widget::cancelSearch(CancelSearchOptions options) {
 		setInnerFocus(true);
 		clearingInChat = true;
 	}
-	if ((updatedState.tab == ChatSearchTab::Archive
+	if ((updatedState.tab == ChatSearchTab::MessageHistory
+		|| updatedState.tab == ChatSearchTab::Archive
 		|| updatedState.tab == ChatSearchTab::ThisCommunity
 		|| updatedState.tab == ChatSearchTab::PublicPosts)
 		&& (forceFullCancel || !clearingQuery)) {

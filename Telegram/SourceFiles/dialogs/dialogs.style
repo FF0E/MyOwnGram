@@ -516,6 +516,21 @@ dialogsMiniForward: DialogsMiniIcon {
 }
 
 
+dialogsMiniHistoryDeleted: DialogsMiniIcon(dialogsMiniForward) {
+	icon: ThreeStateIcon {
+		icon: icon{{ "info/message_deleted-18x18", dialogsTextFg }};
+		over: icon{{ "info/message_deleted-18x18", dialogsTextFgOver }};
+		active: icon{{ "info/message_deleted-18x18", dialogsTextFgActive }};
+	}
+}
+dialogsMiniHistoryEdited: DialogsMiniIcon(dialogsMiniForward) {
+	icon: ThreeStateIcon {
+		icon: icon{{ "chat/paid_edit-18x18", dialogsTextFg }};
+		over: icon{{ "chat/paid_edit-18x18", dialogsTextFgOver }};
+		active: icon{{ "chat/paid_edit-18x18", dialogsTextFgActive }};
+	}
+}
+
 dialogsMiniPollIcon: IconEmoji {
 	icon: icon {{ "dialogs/dialogs_chatlist_poll-18x18", dialogsTextFg }};
 	padding: margins(0px, 1px, 3px, 0px);

@@ -953,14 +953,19 @@ bool Row::topicJumpRipple() const {
 FakeRow::FakeRow(
 	Key searchInChat,
 	not_null<HistoryItem*> item,
-	Fn<void()> repaint)
-: _searchInChat(searchInChat)
+	Fn<void()> repaint,
+	std::shared_ptr<HistoryItem> ownedItem)
+: _ownedItem(std::move(ownedItem))
+, _searchInChat(searchInChat)
 , _item(item)
 , _repaint(std::move(repaint)) {
 	invalidateTopic();
 }
 
 void FakeRow::invalidateTopic() {
+	if (_ownedItem) {
+		return;
+	}
 	_topic = _item->topic();
 	if (_topic) {
 		return;
