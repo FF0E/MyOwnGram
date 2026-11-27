@@ -65,6 +65,7 @@ enum class WebPageType : uint8 {
 	ConferenceCall,
 
 	Factcheck,
+	BotInvite,
 };
 [[nodiscard]] WebPageType ParseWebPageType(const MTPDwebPage &type);
 [[nodiscard]] bool IgnoreIv(WebPageType type);

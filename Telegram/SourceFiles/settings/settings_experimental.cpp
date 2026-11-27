@@ -112,6 +112,62 @@ struct DecodeOptionsResult {
 	return result;
 }
 
+enum class ImportResult {
+	Done,
+	Invalid,
+	Unsupported,
+};
+
+[[nodiscard]] ImportResult ImportOptions(const QString &text) {
+	const auto decoded = DecodeOptionsFromText(text.trimmed());
+	if (!decoded.ok) {
+		return ImportResult::Invalid;
+	}
+	return base::options::deserialize(decoded.json)
+		? ImportResult::Done
+		: ImportResult::Unsupported;
+}
+
+void ImportOptionsBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Window::Controller*> window,
+		Fn<void()> imported) {
+	box->setTitle(rpl::single(u"Import experimental settings"_q));
+
+	const auto field = box->addRow(object_ptr<Ui::InputField>(
+		box,
+		st::defaultInputField,
+		Ui::InputField::Mode::NoNewlines,
+		rpl::single(u"Experimental settings code"_q)));
+
+	const auto save = [=] {
+		const auto result = ImportOptions(field->getLastText());
+		if (result == ImportResult::Invalid) {
+			field->showError();
+			box->showToast(u"This is not a valid "
+				"experimental settings code."_q);
+			return;
+		} else if (result == ImportResult::Unsupported) {
+			field->showError();
+			box->showToast(u"Experimental settings code is valid"
+				", but data format is not supported."_q);
+			return;
+		}
+		imported();
+		box->closeBox();
+		window->showToast(u"Experimental settings imported."_q);
+	};
+	field->submits() | rpl::on_next(save, field->lifetime());
+
+	box->addButton(tr::lng_settings_save(), save);
+	box->addButton(tr::lng_cancel(), [=] {
+		box->closeBox();
+	});
+	box->setFocusCallback([=] {
+		field->setFocusFast();
+	});
+}
+
 void SetupCopyDeepLink(
 		not_null<Window::Controller*> window,
 		not_null<Button*> button,
@@ -143,8 +199,13 @@ void SetupCopyDeepLink(
 		not_null<Ui::VerticalLayout*> container,
 		const QString &name,
 		const QString &description,
-		const style::SettingsButton &st,
+		bool relevant,
 		bool readOnly) {
+	const auto &st = readOnly
+		? st::settingsOptionRequired
+		: relevant
+		? st::settingsButtonNoIcon
+		: st::settingsOptionDisabled;
 	if (description.isEmpty()) {
 		return container->add(object_ptr<Button>(
 			container,
@@ -161,9 +222,9 @@ void SetupCopyDeepLink(
 		object_ptr<Ui::FlatLabel>(
 			container,
 			name,
-			(readOnly
-				? st::settingsExperimentalTitleDisabled
-				: st::settingsExperimentalTitle)),
+			((relevant && !readOnly)
+				? st::settingsExperimentalTitle
+				: st::settingsExperimentalTitleDisabled)),
 		titlePadding);
 	const auto about = container->add(
 		object_ptr<Ui::FlatLabel>(
@@ -228,11 +289,7 @@ QString AddOption(
 		inner,
 		name,
 		description,
-		(required
-			? st::settingsOptionRequired
-			: option.relevant()
-			? st::settingsButtonNoIcon
-			: st::settingsOptionDisabled),
+		option.relevant(),
 		required
 	)->toggleOn(
 		toggles->events_starting_with(option.value()) | rpl::map([=](bool value) {
@@ -583,25 +640,23 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 			});
 		},
 		&st::menuIconCopy);
-	if (!DecodeOptionsFromText(QGuiApplication::clipboard()->text()).ok) {
-		return;
-	}
+	const auto reload = [=] {
+		_reloadOptionsRequests.fire({});
+	};
 	addAction(
 		u"Import"_q,
 		[=] {
-			const auto decoded = DecodeOptionsFromText(
+			const auto result = ImportOptions(
 				QGuiApplication::clipboard()->text());
-			if (!decoded.ok) {
-				window->showToast(u"Clipboard does not contain "
-					"a valid experimental settings code."_q);
+			if (result == ImportResult::Invalid) {
+				window->show(Box(ImportOptionsBox, window, reload));
 				return;
-			}
-			if (!base::options::deserialize(decoded.json)) {
+			} else if (result == ImportResult::Unsupported) {
 				window->showToast(u"Experimental settings code is valid"
 					", but data format is not supported."_q);
 				return;
 			}
-			_reloadOptionsRequests.fire({});
+			reload();
 			window->showToast(u"Experimental settings imported "
 				"from code in clipboard."_q);
 		},

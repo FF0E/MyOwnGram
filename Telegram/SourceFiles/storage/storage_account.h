@@ -91,6 +91,9 @@ public:
 	[[nodiscard]] QString supportModePath() const;
 	[[nodiscard]] QString localDatabasePath() const;
 	[[nodiscard]] QByteArray localDatabaseKey() const;
+	[[nodiscard]] QString basePath() const {
+		return _basePath;
+	}
 
 	[[nodiscard]] MTP::AuthKeyPtr peekLegacyLocalKey() const {
 		return _localKey;

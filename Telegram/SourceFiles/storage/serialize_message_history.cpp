@@ -127,12 +127,26 @@ Type ReadTL(QDataStream &stream) {
 	if (!bytes.isEmpty()) {
 		memcpy(buffer.data(), bytes.constData(), bytes.size());
 	}
-	auto from = static_cast<const mtpPrime*>(buffer.data());
-	auto result = Type();
-	if (!result.read(from, from + buffer.size())) {
+	while (true) {
+		auto from = buffer.constData();
+		auto result = Type();
+		if (result.read(from, from + buffer.size())) {
+			return result;
+		}
+		if constexpr (std::is_same_v<Type, MTPInputRichMessage>) {
+			constexpr auto kLegacyBlockquoteBlocks = mtpTypeId(0x0e6e47c4);
+			if (from != buffer.constData()
+				&& mtpTypeId(from[-1]) == kLegacyBlockquoteBlocks) {
+				// The reader stops just after the unknown constructor.
+				const auto offset = from - buffer.constData();
+				buffer[offset - 1] = mtpc_pageBlockBlockquoteBlocks;
+				buffer.insert(offset, 0);
+				continue;
+			}
+		}
 		stream.setStatus(QDataStream::ReadCorruptData);
+		return {};
 	}
-	return result;
 }
 
 void WriteImage(
@@ -417,11 +431,14 @@ PollMedia MessageHistory::ReadPollMedia(
 	stream >> geo;
 	if (geo) {
 		const auto point = ReadTL<MTPGeoPoint>(stream);
-		if (stream.status() != QDataStream::Ok || point.type() != mtpc_geoPoint) {
+		if (stream.status() != QDataStream::Ok) {
+			return {};
+		}
+		result.geo = Data::LocationPoint::FromMTP(point);
+		if (!result.geo) {
 			stream.setStatus(QDataStream::ReadCorruptData);
 			return {};
 		}
-		result.geo = Data::LocationPoint(point.c_geoPoint());
 	}
 	auto webpage = false;
 	stream >> result.url >> webpage;
@@ -811,11 +828,12 @@ std::unique_ptr<Data::Media> MessageHistory::ReadMedia(
 		auto description = QString();
 		stream >> title >> description;
 		const auto geo = ReadTL<MTPGeoPoint>(stream);
-		if (stream.status() != QDataStream::Ok || geo.type() != mtpc_geoPoint) {
+		if (stream.status() != QDataStream::Ok) {
 			return nullptr;
 		}
-		return std::make_unique<Data::MediaLocation>(
-			item, Data::LocationPoint(geo.c_geoPoint()), title, description);
+		const auto point = Data::LocationPoint::FromMTP(geo);
+		return point ? std::make_unique<Data::MediaLocation>(
+			item, *point, title, description) : nullptr;
 	} break;
 	case MediaKind::Dice: {
 		auto emoji = QString();

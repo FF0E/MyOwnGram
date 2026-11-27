@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 #include "data/data_msg_id.h"
-#include "info/profile/info_profile_section_stack.h"
+#include "ui/wrap/vertical_blocks.h"
 
 class PeerData;
 
@@ -46,9 +46,9 @@ object_ptr<Ui::SlideWrap<Ui::VerticalLayout>> CreatePeerIdRow(
 	std::shared_ptr<Main::SessionShow> show,
 	MsgId topicRootId = 0);
 
-object_ptr<Ui::RpWidget> SetupActions(
+void AddActionsBlocks(
+	Ui::VerticalBlocks blocks,
 	not_null<Controller*> controller,
-	not_null<Ui::RpWidget*> parent,
 	not_null<PeerData*> peer);
 
 object_ptr<Ui::RpWidget> SetupChannelMembersAndManage(
@@ -56,8 +56,8 @@ object_ptr<Ui::RpWidget> SetupChannelMembersAndManage(
 	not_null<Ui::RpWidget*> parent,
 	not_null<PeerData*> peer);
 
-void BuildProfileDetailsSections(
-	SectionStack &stack,
+void AddDetailsBlocks(
+	Ui::VerticalBlocks blocks,
 	not_null<Controller*> controller,
 	not_null<PeerData*> peer,
 	Data::ForumTopic *topic,
